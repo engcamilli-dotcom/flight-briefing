@@ -423,6 +423,13 @@ function wxLevel(a){
   if (W && (W.metar || W.taf)) return assess({min:null}, W.metar, W.taf, atMin(w.from), atMin(w.to), toDate()).level;
   return "na";
 }
+// METAR and TAF of a nearest-airport card: the same reports wxLevel judges, with each TAF change group on its own line
+function wxText(icao, open){
+  const L = live[icao], s = (L && L.ok ? L : OFPA[icao] || (F.wxAll || {})[icao]) || {};
+  if (!s.metar && !s.taf) return "";
+  const taf = esc(s.taf || "No TAF").replace(/\s+(PROB\d\d(?:\s+(?:TEMPO|INTER))?|FM\d{6}|BECMG|TEMPO|INTER)\b/g, "<br>$1");
+  return `<details class="more" data-wxt="${esc(icao)}"${open ? " open" : ""}><summary>METAR · TAF</summary><small>${esc(s.metar || "No METAR")}</small><small style="display:block;margin-top:6px">${taf}</small></details>`;
+}
 // Weather level of an airport between two flight times (minutes from take-off)
 function wxAt(a, m1, m2){
   const o = OFPA[a.icao], L = live[a.icao] && live[a.icao].ok ? live[a.icao] : null, W = (F.wxAll || {})[a.icao] || {};
@@ -719,11 +726,12 @@ drawMap = function drawMapImpl(){
       return row("Last", prev, oprev) + row("Next", next, onext);
     })();
   if ($("escar")) $("escar").innerHTML = escHtml(p);
+  const wxOpen = new Set([...$("near").querySelectorAll("details[data-wxt][open]")].map(d => d.dataset.wxt));  // keep the reports the reader has open
   $("near").innerHTML = near.map(n => {
     const lv = wxLevel(n.a), lbl = {ok:"Above minima",warn:"Check",bad:"Below minima",na:"No data"}[lv];
     return `<li><span><b>${esc(n.a.icao)}${n.a.ofp ? "*" : ""}</b>${eyTag(n.a.icao)}${milTag(n.a.icao)} ${esc(n.a.name)}</span><span class="d">${Math.round(n.d)} NM ${String(Math.round(n.b)).padStart(3,"0")}°</span>
       <small>≈${Math.round(n.d/450*60)} min at 450 kt · RWY ${esc(n.a.rwy)} ${n.a.len} m · <span class="tag ${lv}">${lbl}</span> ${eyCls(n.a.icao)} ${aidTag(n.a.icao)}</small>
-      ${live[n.a.icao] && live[n.a.icao].ok && !OFPA[n.a.icao] ? `<details class="more"><summary>METAR · details</summary><small>${esc(live[n.a.icao].metar)}<br>${esc(live[n.a.icao].assessment || "")}</small></details>` : ""}${aidLine(n.a.icao, true)}</li>`;
+      ${wxText(n.a.icao, wxOpen.has(n.a.icao))}${aidLine(n.a.icao, true)}</li>`;
   }).join("");
 };
 $("m-est").addEventListener("click", () => setMode("est"));
