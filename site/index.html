@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Briefing">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1240e0">
+<title>Flight briefing</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="briefing.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="appbar"><button id="b-home">Flights</button><span id="wxpill" role="status"></span></div>
+
+<div id="home" hidden>
+  <header class="hometop"><h1>Flight briefing</h1><p>Your flights are kept on this iPhone only.</p></header>
+  <main class="wrap">
+    <p id="msg" role="alert" hidden></p>
+    <ul id="flights"></ul>
+    <label class="load" for="file">Load flight</label>
+    <input type="file" id="file">
+    <p class="hint">Choose the flight file you were sent. It ends in .flight.json.</p>
+    <p class="hint" id="install" hidden>To install: tap Share in Safari, then Add to Home Screen. Open the app from the new icon and load your flights there.</p>
+    <p class="hint" id="ready"></p>
+  </main>
+</div>
+
+<div id="brief" hidden>
+<div class="strip"><div class="wrap">
+  <div>
+    <h1 id="h1"></h1>
+    <div class="sched"><div><span>Planned departure</span><b id="hstd"></b><small id="hstd2"></small></div><div><span>Planned arrival</span><b id="hsta"></b><small id="hsta2"></small></div><div><span>Now estimated</span><b id="hdrest">0622Z → 1949Z</b><small>take-off → landing</small></div></div>
+    <p class="mono" id="hid"></p>
+  </div>
+  <div>
+    <div class="ctl">
+      <label>Take-off date (UTC)<input type="date" id="todate" value=""></label>
+      <label>Take-off time (UTC)<input type="time" id="totime" value=""></label>
+      <button id="planto" class="ghost">Use planned take-off</button>
+    </div>
+    <div class="status" id="tostatus"></div>
+  </div>
+</div></div>
+
+<div class="wrap"><details class="depbrief" id="depbrief"><summary><span>DEPARTURE BRIEFING</span><span class="tog" aria-hidden="true"></span></summary><div id="dbbody"></div></details></div>
+
+<main class="wrap">
+<section>
+  <h2 id="headline"></h2>
+  <div class="tl" id="tl"></div>
+  <div class="turb" id="turb"></div>
+</section>
+
+<section>
+  <h2 id="maptitle">Moving map</h2>
+  <div class="mapctl">
+    <div class="seg" role="group" aria-label="Map mode">
+      <button id="m-est" aria-pressed="true">Estimated</button><button id="m-live" aria-pressed="false">GPS position</button><button id="m-man" aria-pressed="false">Manual</button>
+    </div>
+    <button id="back10" aria-label="Back 10 minutes">−10 min</button>
+    <input type="range" id="scrub" min="0" max="807" step="1" value="0" aria-label="Elapsed time since take-off">
+    <button id="fwd10" aria-label="Forward 10 minutes">+10 min</button>
+    <button id="zoom" aria-pressed="false">Zoom to aircraft</button>
+  </div>
+  <div class="mapgrid">
+    <div class="mapbox"><svg id="map" role="img" aria-label="Route map with aircraft position and nearby suitable airports"></svg></div>
+    <div class="mora"><div id="escar"></div></div>
+    <div>
+      <div class="pos" id="pos"></div>
+      <div class="near"><h3 style="font-size:16px;margin:0 0 4px">Nearest A350-suitable airports</h3><ul id="near"></ul>
+      <p class="note">Suitable here means a large airport with a hard runway of at least 2,700 m by 45 m (OurAirports data). Starred ones are in the OFP.</p></div>
+    </div>
+  </div>
+  <p class="src" id="mapstatus"></p>
+  <dialog id="aptdlg" aria-label="Airport details"><div id="dlgbody"></div><p><button id="dlgclose">Close</button></p></dialog>
+  <h3 style="font-size:18px;margin:18px 0 6px">Equal-time points between suitable airports</h3>
+  <div class="scroll"><table id="etps"></table></div>
+  <p class="src" id="etpleft"></p>
+</section>
+
+<section>
+  <h2>Threats from the OFP package</h2>
+  <ul class="threats" id="threats"></ul>
+  <details style="margin-top:12px"><summary>Dispatcher remarks</summary><ul id="rmks"></ul></details>
+</section>
+
+<section class="grid2">
+  <div>
+    <h2>Fuel (kg)</h2>
+    <div class="kpis" id="fuelk"></div>
+    <div class="scroll"><table id="fuel"></table></div>
+    <p class="note" id="fuelnote"></p>
+  </div>
+  <div>
+    <h2>Weights, times and reclearance</h2>
+    <div class="scroll"><table id="wt"></table></div>
+    <div class="scroll"><table id="rcl" style="margin-top:14px"></table></div>
+  </div>
+</section>
+
+<section>
+  <h2>Airports: weather and NOTAMs</h2>
+  <div class="liveon">
+    <button id="refresh">Refresh weather</button>
+    <label><input type="checkbox" id="auto"> Auto-update every 30 min</label>
+    <span class="src" id="livestatus"></span>
+  </div>
+  <div class="apts" id="apts"></div>
+</section>
+
+<section>
+  <h2>Route</h2>
+  <pre id="route"></pre>
+</section>
+
+<section class="sab">
+  <h2>Special area brief</h2>
+  <div id="sab"></div>
+</section>
+</main>
+
+</div>
+<script src="app.js"></script>
+</body>
+</html>

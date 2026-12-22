@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Briefing">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1240e0">
+<title>Flight briefing</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="briefing.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="appbar"><button id="b-home">Flights</button><span id="wxpill" role="status"></span></div>
+
+<div id="home" hidden>
+  <header class="hometop"><h1>Flight briefing</h1><p>Your flights are kept on this iPhone only.</p></header>
+  <main class="wrap">
+    <p id="msg" role="alert" hidden></p>
+    <ul id="flights"></ul>
+    <label class="load" for="file">Load flight</label>
+    <input type="file" id="file">
+    <p class="hint">Choose the flight file you were sent. It ends in .flight.json.</p>
+    <p class="hint" id="install" hidden>To install: tap Share in Safari, then Add to Home Screen. Open the app from the new icon and load your flights there.</p>
+    <p class="hint" id="ready"></p>
+  </main>
+</div>
+
+<div id="brief" hidden>
+<!--BRIEFING-->
+</div>
+<script src="app.js"></script>
+</body>
+</html>

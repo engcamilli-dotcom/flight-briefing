@@ -1,0 +1,8 @@
+*.flight.json
+*.pdf
+site/wx/
+__pycache__/
+flight.js
+escape.js
+eycat.js
+ofp.txt
