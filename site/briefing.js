@@ -163,7 +163,7 @@ function render(){
   const now = (Date.now() - T)/60000;
   let h = `<div class="tlrow"><div></div><div class="axis">`;
   for (let m = 0; m <= end - 60; m += 120) h += `<span style="left:${pct(m)}">${z(atMin(m))}</span>`;
-  h += `</div></div><div class="tlrow"><div class="lab">ETOPS points</div><div class="pts">`;
+  h += `</div></div><div class="tlrow"><div class="lab">${D.points.some(p => /^E(TP|EP|XP)/.test(p[0])) ? "ETOPS points" : "Points"}</div><div class="pts">`;
   D.points.forEach(p => h += `<span style="left:${pct(p[1])}">${esc(p[0])}</span>`);
   h += `</div></div>`;
   const marks = D.points.map(p => `<i class="mk ${p[2]||""}" style="left:${pct(p[1])}"></i>`).join("") + (now > start && now < end ? `<i class="mk now" style="left:${pct(now)}"></i>` : "");
@@ -340,7 +340,7 @@ function renderDB(){
   const T = toDate(), land = atMin(F.tripMin), mw = (F.weights||[]).map(w => [w[0].split(" ")[0], w[2]-w[1]]).sort((a,b) => a[1]-b[1])[0];
   key.push(li(`<b>${esc(F.flt)} ${esc(F.dep)}–${esc(F.dest)}</b> · ${esc(F.acft)} ${esc(F.reg)} · take-off ${z(T)} · landing ${z(land)} · trip ${Math.floor(F.tripMin/60)}h${String(F.tripMin%60).padStart(2,"0")}`));
   const blk = fb("Prelim block"), trip = fb("Trip"), alt = fb("Altn");
-  key.push(li(`Block fuel ${blk ? fmt(blk[2]) : "?"} kg · trip ${trip ? fmt(trip[2]) : "?"} · alternate ${alt ? esc(alt[1]) + " " + fmt(alt[2]) : "?"} · ${esc(F.ci)} · ETOPS ${esc(F.etopsRule)} min`));
+  key.push(li(`Block fuel ${blk ? fmt(blk[2]) : "?"} kg · trip ${trip ? fmt(trip[2]) : "?"} · alternate ${alt ? esc(alt[1]) + " " + fmt(alt[2]) : "?"} · ${esc(F.ci)}${F.etopsRule ? ` · ETOPS ${esc(F.etopsRule)} min` : ""}`));
   if (W.TOW) key.push(li(`TOW ${W.TOW[1]} t (max ${W.TOW[2]}) · LAW ${W.LAW ? W.LAW[1] : "?"} t · ZFW ${W.ZFW ? W.ZFW[1] : "?"} t · tightest margin ${mw[0]} ${mw[1].toFixed(1)} t`, mw && mw[1] < 3 ? "w" : ""));
   if (F.steps) key.push(li(`Levels: ${esc(F.steps)}`));
   if (F.rcl && F.rcl.dp) key.push(li(`Reclearance: decision point ${esc(F.rcl.dp)} at ${z(atMin(F.rcl.dp_t))} · FOB ${fmt(F.rcl.pfob_final||0)} kg to continue to ${esc(F.dest)} · en-route destination ${esc(F.rcl.enroute_dest)}`));
