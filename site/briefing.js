@@ -163,7 +163,7 @@ function render(){
   const now = (Date.now() - T)/60000;
   let h = `<div class="tlrow"><div></div><div class="axis">`;
   for (let m = 0; m <= end - 60; m += 120) h += `<span style="left:${pct(m)}">${z(atMin(m))}</span>`;
-  h += `</div></div><div class="tlrow"><div class="lab">ETOPS points</div><div class="pts">`;
+  h += `</div></div><div class="tlrow"><div class="lab">${D.points.some(p => /^E(TP|EP|XP)/.test(p[0])) ? "ETOPS points" : "Points"}</div><div class="pts">`;
   D.points.forEach(p => h += `<span style="left:${pct(p[1])}">${esc(p[0])}</span>`);
   h += `</div></div>`;
   const marks = D.points.map(p => `<i class="mk ${p[2]||""}" style="left:${pct(p[1])}"></i>`).join("") + (now > start && now < end ? `<i class="mk now" style="left:${pct(now)}"></i>` : "");
@@ -340,7 +340,7 @@ function renderDB(){
   const T = toDate(), land = atMin(F.tripMin), mw = (F.weights||[]).map(w => [w[0].split(" ")[0], w[2]-w[1]]).sort((a,b) => a[1]-b[1])[0];
   key.push(li(`<b>${esc(F.flt)} ${esc(F.dep)}–${esc(F.dest)}</b> · ${esc(F.acft)} ${esc(F.reg)} · take-off ${z(T)} · landing ${z(land)} · trip ${Math.floor(F.tripMin/60)}h${String(F.tripMin%60).padStart(2,"0")}`));
   const blk = fb("Prelim block"), trip = fb("Trip"), alt = fb("Altn");
-  key.push(li(`Block fuel ${blk ? fmt(blk[2]) : "?"} kg · trip ${trip ? fmt(trip[2]) : "?"} · alternate ${alt ? esc(alt[1]) + " " + fmt(alt[2]) : "?"} · ${esc(F.ci)} · ETOPS ${esc(F.etopsRule)} min`));
+  key.push(li(`Block fuel ${blk ? fmt(blk[2]) : "?"} kg · trip ${trip ? fmt(trip[2]) : "?"} · alternate ${alt ? esc(alt[1]) + " " + fmt(alt[2]) : "?"} · ${esc(F.ci)}${F.etopsRule ? ` · ETOPS ${esc(F.etopsRule)} min` : ""}`));
   if (W.TOW) key.push(li(`TOW ${W.TOW[1]} t (max ${W.TOW[2]}) · LAW ${W.LAW ? W.LAW[1] : "?"} t · ZFW ${W.ZFW ? W.ZFW[1] : "?"} t · tightest margin ${mw[0]} ${mw[1].toFixed(1)} t`, mw && mw[1] < 3 ? "w" : ""));
   if (F.steps) key.push(li(`Levels: ${esc(F.steps)}`));
   if (F.rcl && F.rcl.dp) key.push(li(`Reclearance: decision point ${esc(F.rcl.dp)} at ${z(atMin(F.rcl.dp_t))} · FOB ${fmt(F.rcl.pfob_final||0)} kg to continue to ${esc(F.dest)} · en-route destination ${esc(F.rcl.enroute_dest)}`));
@@ -422,6 +422,13 @@ function wxLevel(a){
   const W = (F.wxAll || {})[a.icao];
   if (W && (W.metar || W.taf)) return assess({min:null}, W.metar, W.taf, atMin(w.from), atMin(w.to), toDate()).level;
   return "na";
+}
+// METAR and TAF of a nearest-airport card: the same reports wxLevel judges, with each TAF change group on its own line
+function wxText(icao, open){
+  const L = live[icao], s = (L && L.ok ? L : OFPA[icao] || (F.wxAll || {})[icao]) || {};
+  if (!s.metar && !s.taf) return "";
+  const taf = esc(s.taf || "No TAF").replace(/\s+(PROB\d\d(?:\s+(?:TEMPO|INTER))?|FM\d{6}|BECMG|TEMPO|INTER)\b/g, "<br>$1");
+  return `<details class="more" data-wxt="${esc(icao)}"${open ? " open" : ""}><summary>METAR · TAF</summary><small>${esc(s.metar || "No METAR")}</small><small style="display:block;margin-top:6px">${taf}</small></details>`;
 }
 // Weather level of an airport between two flight times (minutes from take-off)
 function wxAt(a, m1, m2){
@@ -719,11 +726,12 @@ drawMap = function drawMapImpl(){
       return row("Last", prev, oprev) + row("Next", next, onext);
     })();
   if ($("escar")) $("escar").innerHTML = escHtml(p);
+  const wxOpen = new Set([...$("near").querySelectorAll("details[data-wxt][open]")].map(d => d.dataset.wxt));  // keep the reports the reader has open
   $("near").innerHTML = near.map(n => {
     const lv = wxLevel(n.a), lbl = {ok:"Above minima",warn:"Check",bad:"Below minima",na:"No data"}[lv];
     return `<li><span><b>${esc(n.a.icao)}${n.a.ofp ? "*" : ""}</b>${eyTag(n.a.icao)}${milTag(n.a.icao)} ${esc(n.a.name)}</span><span class="d">${Math.round(n.d)} NM ${String(Math.round(n.b)).padStart(3,"0")}°</span>
       <small>≈${Math.round(n.d/450*60)} min at 450 kt · RWY ${esc(n.a.rwy)} ${n.a.len} m · <span class="tag ${lv}">${lbl}</span> ${eyCls(n.a.icao)} ${aidTag(n.a.icao)}</small>
-      ${live[n.a.icao] && live[n.a.icao].ok && !OFPA[n.a.icao] ? `<details class="more"><summary>METAR · details</summary><small>${esc(live[n.a.icao].metar)}<br>${esc(live[n.a.icao].assessment || "")}</small></details>` : ""}${aidLine(n.a.icao, true)}</li>`;
+      ${wxText(n.a.icao, wxOpen.has(n.a.icao))}${aidLine(n.a.icao, true)}</li>`;
   }).join("");
 };
 $("m-est").addEventListener("click", () => setMode("est"));
