@@ -238,7 +238,7 @@ $("apts").addEventListener("toggle", e => {
 
 // METARs and TAFs come from the weather relay (relay/worker), or from this site's weather files (wx/<first letter>.json) if it does not answer.
 // NOTAMs stay as printed in the OFP: no free worldwide NOTAM source.
-const RELAY = "";
+const RELAY = "https://flight-weather.eng-camilli.workers.dev";
 let wxIds = null;
 const wxList = () => wxIds = wxIds || [...new Set([...D.apts.map(a => a.icao), ...G.apts.map(a => a.icao), ...Object.keys(window.ESCAPE_APT || {}), ...Object.keys(F.wxAll || {})])].filter(i => /^[A-Z]{4}$/.test(i)).sort();
 async function refreshAll(){
