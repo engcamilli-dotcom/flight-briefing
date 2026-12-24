@@ -236,37 +236,55 @@ $("apts").addEventListener("toggle", e => {
   else if (openCard === d.dataset.icao) openCard = null;
 }, true);
 
-// METARs and TAFs come from this site's weather files (wx/<first letter>.json), collected by the scheduled job in relay/.
+// METARs and TAFs come from the weather relay (relay/worker), or from this site's weather files (wx/<first letter>.json) if it does not answer.
 // NOTAMs stay as printed in the OFP: no free worldwide NOTAM source.
-const wxLetters = () => [...new Set([...D.apts.map(a => a.icao), ...G.apts.map(a => a.icao), ...Object.keys(window.ESCAPE_APT || {}), ...Object.keys(F.wxAll || {})].map(i => i[0]))];
+const RELAY = "";
+let wxIds = null;
+const wxList = () => wxIds = wxIds || [...new Set([...D.apts.map(a => a.icao), ...G.apts.map(a => a.icao), ...Object.keys(window.ESCAPE_APT || {}), ...Object.keys(F.wxAll || {})])].filter(i => /^[A-Z]{4}$/.test(i)).sort();
 async function refreshAll(){
   if (busy) return;
   busy = true; $("refresh").disabled = true; $("livestatus").textContent = "Updating weather…";
-  let got = 0, failed = 0, at = 0;
-  await Promise.all(wxLetters().map(async c => {
-    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 45000);
+  let at = 0, reached = false;
+  const get = async (url, opt = {}) => {
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 30000);
     try {
-      const r = await fetch(`wx/${c}.json`, {cache:"no-cache", signal:ctl.signal});
-      if (r.status === 404) return;                       // no reporting station under this letter
+      const r = await fetch(url, {signal:ctl.signal, ...opt});
+      if (r.status === 404 && !opt.must) return null;     // no reporting station under this letter
       if (!r.ok) throw new Error(r.status);
-      const w = await r.json(), made = Date.parse(w.at);
-      if (!made) throw new Error("bad file");
-      at = Math.max(at, made); got++;
-      for (const icao of new Set([...Object.keys(w.m), ...Object.keys(w.t)])) {
-        if (!wanted(icao)) continue;
-        const p = live[icao] || {}, metar = w.m[icao] || p.metar || ofpWx(icao).metar || "", taf = w.t[icao] || p.taf || ofpWx(icao).taf || "";
-        live[icao] = {ok:true, metar, taf, notams:[], closed:[], sources:[], at:hm(new Date(made).getUTCHours()*60 + new Date(made).getUTCMinutes())};
-      }
-    } catch(e) { failed++; }
-    clearTimeout(tm);
-  }));
-  if (got) { wxAt_ = at; try { localStorage.setItem(LASTKEY, String(at)); } catch(e) {} saveLive(); }
-  wxFail = failed > 0; busy = false; $("refresh").disabled = false;
+      const w = await r.json(); w.made = Date.parse(w.at);
+      if (!w.made || !w.m || !w.t) throw new Error("bad file");
+      return w;
+    } finally { clearTimeout(tm); }
+  };
+  const use = w => {
+    if (w.made < wxAt_) return;                           // never replace newer reports with older ones
+    const zt = hm(new Date(w.made).getUTCHours()*60 + new Date(w.made).getUTCMinutes());
+    for (const icao of new Set([...Object.keys(w.m), ...Object.keys(w.t)])) {
+      if (!wanted(icao)) continue;
+      const p = live[icao] || {}, metar = w.m[icao] || p.metar || ofpWx(icao).metar || "", taf = w.t[icao] || p.taf || ofpWx(icao).taf || "";
+      live[icao] = {ok:true, metar, taf, notams:[], closed:[], sources:[], at:zt};
+    }
+    at = Math.max(at, w.made);
+  };
+  // 1. the relay: current reports, fetched now, for the airports of this flight
+  if (RELAY) try {
+    const ids = wxList(), parts = [];
+    for (let i = 0; i < ids.length; i += 380) parts.push(ids.slice(i, i + 380));
+    const L = await Promise.all(parts.map(x => get(`${RELAY}/wx?ids=${x}`, {must:true})));
+    if (L.some(w => Object.keys(w.m).length)) { L.forEach(use); reached = true; }
+  } catch(e) {}
+  // 2. backup: the site's own weather files, which can be some hours old
+  if (!reached) {
+    const L = await Promise.allSettled([...new Set(wxList().map(i => i[0]))].map(c => get(`wx/${c}.json`, {cache:"no-cache"})));
+    L.forEach(r => { if (r.status === "fulfilled" && r.value) use(r.value); });
+    reached = L.every(r => r.status === "fulfilled");
+  }
+  if (at) { wxAt_ = at; try { localStorage.setItem(LASTKEY, String(at)); } catch(e) {} saveLive(); }
+  wxFail = !reached; busy = false; $("refresh").disabled = false;
   render(); showWx();
 }
 const ofpWx = icao => { const o = OFPA[icao] || {}, W = (F.wxAll || {})[icao] || {}; return {metar:o.metar || W.metar, taf:o.taf || W.taf}; };
-let wantSet = null;
-const wanted = icao => (wantSet = wantSet || new Set([...D.apts.map(a => a.icao), ...G.apts.map(a => a.icao), ...Object.keys(window.ESCAPE_APT || {}), ...Object.keys(F.wxAll || {})])).has(icao);
+const wanted = icao => wxList().includes(icao);
 let wxAt_ = 0, wxFail = false;
 const ago = ms => { const m = Math.max(0, Math.round(ms/60000)); return m < 60 ? `${m} min` : `${Math.floor(m/60)} h ${String(m%60).padStart(2,"0")} min`; };
 function showWx(){

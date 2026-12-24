@@ -7,6 +7,8 @@ The template is the approved briefing page; it is not in this repository. Every 
 (find, replace) pair below, and each must match exactly once, so a template change that breaks one stops the build.
 Flight and company data are taken out here: they travel in the flight file, never on the site.
 """
+import hashlib
+import json
 import re
 import sys
 from pathlib import Path
@@ -14,6 +16,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site"
 t = Path(sys.argv[1]).read_text()
+RELAY = json.loads((ROOT / "tools" / "config.json").read_text())["relay"]  # address of the weather relay, or ""
+if not re.fullmatch(r"(https?://[a-z0-9.:-]+)?", RELAY):
+    sys.exit("bad relay address in tools/config.json")
 
 
 def sub(s, old, new):
@@ -47,37 +52,55 @@ js = sub(js, "let sample = null, busy = false;", "let busy = false;")
 js = cut(js, "(async () => {\n  try { sample = await", "// Live weather/NOTAM lookups", "")
 js = cut(js, "async function fetchAids(a){", "/* take-off as Date (UTC) */", "")
 js = cut(js, "// Live weather/NOTAM lookups", "let timer = null;", r'''
-// METARs and TAFs come from this site's weather files (wx/<first letter>.json), collected by the scheduled job in relay/.
+// METARs and TAFs come from the weather relay (relay/worker), or from this site's weather files (wx/<first letter>.json) if it does not answer.
 // NOTAMs stay as printed in the OFP: no free worldwide NOTAM source.
-const wxLetters = () => [...new Set([...D.apts.map(a => a.icao), ...G.apts.map(a => a.icao), ...Object.keys(window.ESCAPE_APT || {}), ...Object.keys(F.wxAll || {})].map(i => i[0]))];
+const RELAY = "__RELAY__";
+let wxIds = null;
+const wxList = () => wxIds = wxIds || [...new Set([...D.apts.map(a => a.icao), ...G.apts.map(a => a.icao), ...Object.keys(window.ESCAPE_APT || {}), ...Object.keys(F.wxAll || {})])].filter(i => /^[A-Z]{4}$/.test(i)).sort();
 async function refreshAll(){
   if (busy) return;
   busy = true; $("refresh").disabled = true; $("livestatus").textContent = "Updating weather…";
-  let got = 0, failed = 0, at = 0;
-  await Promise.all(wxLetters().map(async c => {
-    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 45000);
+  let at = 0, reached = false;
+  const get = async (url, opt = {}) => {
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 30000);
     try {
-      const r = await fetch(`wx/${c}.json`, {cache:"no-cache", signal:ctl.signal});
-      if (r.status === 404) return;                       // no reporting station under this letter
+      const r = await fetch(url, {signal:ctl.signal, ...opt});
+      if (r.status === 404 && !opt.must) return null;     // no reporting station under this letter
       if (!r.ok) throw new Error(r.status);
-      const w = await r.json(), made = Date.parse(w.at);
-      if (!made) throw new Error("bad file");
-      at = Math.max(at, made); got++;
-      for (const icao of new Set([...Object.keys(w.m), ...Object.keys(w.t)])) {
-        if (!wanted(icao)) continue;
-        const p = live[icao] || {}, metar = w.m[icao] || p.metar || ofpWx(icao).metar || "", taf = w.t[icao] || p.taf || ofpWx(icao).taf || "";
-        live[icao] = {ok:true, metar, taf, notams:[], closed:[], sources:[], at:hm(new Date(made).getUTCHours()*60 + new Date(made).getUTCMinutes())};
-      }
-    } catch(e) { failed++; }
-    clearTimeout(tm);
-  }));
-  if (got) { wxAt_ = at; try { localStorage.setItem(LASTKEY, String(at)); } catch(e) {} saveLive(); }
-  wxFail = failed > 0; busy = false; $("refresh").disabled = false;
+      const w = await r.json(); w.made = Date.parse(w.at);
+      if (!w.made || !w.m || !w.t) throw new Error("bad file");
+      return w;
+    } finally { clearTimeout(tm); }
+  };
+  const use = w => {
+    if (w.made < wxAt_) return;                           // never replace newer reports with older ones
+    const zt = hm(new Date(w.made).getUTCHours()*60 + new Date(w.made).getUTCMinutes());
+    for (const icao of new Set([...Object.keys(w.m), ...Object.keys(w.t)])) {
+      if (!wanted(icao)) continue;
+      const p = live[icao] || {}, metar = w.m[icao] || p.metar || ofpWx(icao).metar || "", taf = w.t[icao] || p.taf || ofpWx(icao).taf || "";
+      live[icao] = {ok:true, metar, taf, notams:[], closed:[], sources:[], at:zt};
+    }
+    at = Math.max(at, w.made);
+  };
+  // 1. the relay: current reports, fetched now, for the airports of this flight
+  if (RELAY) try {
+    const ids = wxList(), parts = [];
+    for (let i = 0; i < ids.length; i += 380) parts.push(ids.slice(i, i + 380));
+    const L = await Promise.all(parts.map(x => get(`${RELAY}/wx?ids=${x}`, {must:true})));
+    if (L.some(w => Object.keys(w.m).length)) { L.forEach(use); reached = true; }
+  } catch(e) {}
+  // 2. backup: the site's own weather files, which can be some hours old
+  if (!reached) {
+    const L = await Promise.allSettled([...new Set(wxList().map(i => i[0]))].map(c => get(`wx/${c}.json`, {cache:"no-cache"})));
+    L.forEach(r => { if (r.status === "fulfilled" && r.value) use(r.value); });
+    reached = L.every(r => r.status === "fulfilled");
+  }
+  if (at) { wxAt_ = at; try { localStorage.setItem(LASTKEY, String(at)); } catch(e) {} saveLive(); }
+  wxFail = !reached; busy = false; $("refresh").disabled = false;
   render(); showWx();
 }
 const ofpWx = icao => { const o = OFPA[icao] || {}, W = (F.wxAll || {})[icao] || {}; return {metar:o.metar || W.metar, taf:o.taf || W.taf}; };
-let wantSet = null;
-const wanted = icao => (wantSet = wantSet || new Set([...D.apts.map(a => a.icao), ...G.apts.map(a => a.icao), ...Object.keys(window.ESCAPE_APT || {}), ...Object.keys(F.wxAll || {})])).has(icao);
+const wanted = icao => wxList().includes(icao);
 let wxAt_ = 0, wxFail = false;
 const ago = ms => { const m = Math.max(0, Math.round(ms/60000)); return m < 60 ? `${m} min` : `${Math.floor(m/60)} h ${String(m%60).padStart(2,"0")} min`; };
 function showWx(){
@@ -90,6 +113,7 @@ function showWx(){
 const ageTxt = s => { const i = issued(s); return i === null ? "" : `· ${z(new Date(i))}` + (Date.now() - i > 0 ? `, ${ago(Date.now() - i)} old` : ""); };
 $("refresh").addEventListener("click", refreshAll);
 ''')
+js = sub(js, "__RELAY__", RELAY)
 js = cut(js, "// Update everything automatically when the page opens", "$(\"findto\").addEventListener", '''
 // Update when the app opens or comes back to the front (unless the data is under 10 min old), when the connection returns, and every 30 min.
 function autoStart(){
@@ -153,18 +177,16 @@ body = sub(body, '      <button id="saveoff" class="ghost" hidden>Save offline c
 body = sub(body, "Refresh live weather, NOTAMs and ILS", "Refresh weather")
 body = sub(body, "Auto-update all airports every 30 min (on by default)", "Auto-update every 30 min")
 body = sub(body, ">Live position</button>", ">GPS position</button>")
-shell = (ROOT / "tools" / "shell.html").read_text()
+shell = sub((ROOT / "tools" / "shell.html").read_text(), " __RELAY__;", (" " + RELAY if RELAY else "") + ";")
 (SITE / "index.html").write_text(sub(shell, "<!--BRIEFING-->\n", body))
 (SITE / "briefing.js").write_text("// Generated by tools/build_app.py. Do not edit.\n" + js + "\n")
 (SITE / "briefing.css").write_text("/* Generated by tools/build_app.py. Do not edit. */\n" + css)
 
 # ---------- service worker: file list and version
-import hashlib
 files = sorted(str(p.relative_to(SITE)) for p in SITE.rglob("*") if p.is_file() and p.name not in ("sw.js",) and not p.name.endswith("LICENSE.txt") and "wx/" not in str(p.relative_to(SITE)))
 sw = (ROOT / "tools" / "sw.js").read_text()
 h = hashlib.sha256(sw.encode())
 for f in files:
     h.update(f.encode() + (SITE / f).read_bytes())
-import json
 (SITE / "sw.js").write_text(sw.replace("__VERSION__", h.hexdigest()[:10]).replace("__FILES__", json.dumps(files)))
 print("built", h.hexdigest()[:10], len(files), "files")
